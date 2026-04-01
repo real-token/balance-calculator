@@ -26,6 +26,12 @@
         "mockData": "sushiswap_v3.json",
         "dexType": "v3"
       },
+      "uniswapv3": {
+        "pool_id": ["0xcfaab974274ef22fa4e50af473d6f2f740b035df"],
+        "graphUrl": "https:gateway.thegraph.com/api/[api-key]/subgraphs/id/273zBsseGBnPDGyyfgzosqQPdkzoXkstQuxaTSmAJZry",
+        "mockData": "uniswapv3.json",
+        "dexType": "v3"
+      },
       "balancer": {
         "pool_id": [
           "0x17794db163dd298bba1ffa4d42918c6b8474d948",
@@ -37,6 +43,12 @@
         ],
         "graphUrl": "https:gateway.thegraph.com/api/[api-key]/subgraphs/id/EJezH1Cp31QkKPaBDerhVPRWsKVZLrDfzjrLqpmv6cGg",
         "mockData": "balancer.json",
+        "dexType": "v2"
+      },
+      "balancer_cow_amm": {
+        "pool_id": ["0xc26b40c960bf8a9f8e9cd62543379c400fd68788"],
+        "graphUrl": "https:gateway.thegraph.com/api/[api-key]/subgraphs/id/4U58PZMVdUF6Kk7gW5wh78kHyr9pZ2pdxAEQeEh1EY9f",
+        "mockData": "balancer_cow_amm.json",
         "dexType": "v2"
       },
       "swaprhq": {

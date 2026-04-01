@@ -1,8 +1,10 @@
 import { DexFunctionMapping, NetworkApiUrls, NetworkStartBlocks } from "../types/dexConfig.types.js";
 import {
   getRegBalancesBalancer,
+  getRegBalancesBalancerCowAmm,
   getRegBalancesHoneySwap,
   getRegBalancesSushiSwap,
+  getRegBalancesUniswapV3,
   getRegBalancesSwaprHQ,
 } from "../utils/queryDexs.js";
 
@@ -16,7 +18,7 @@ if (!process.env.THEGRAPH_API_KEY) {
 
 export const PRINT_QUERY = false;
 export const MAJ_MOCK_DATA = false;
-export const MODE_DEBUG = false;
+export const MODE_DEBUG = true;
 
 export enum TOKEN_ADDRESS {
   REG = "0x0aa1e96d2a46ec6beb2923de1e61addf5f5f1dce",
@@ -26,7 +28,9 @@ export enum TOKEN_ADDRESS {
 
 export enum DEX {
   SUSHISWAP = "sushiswap",
+  UNISWAPV3 = "uniswapv3",
   BALANCER = "balancer",
+  BALANCER_COW_AMM = "balancer_cow_amm",
   HONEYSWAP = "honeyswap",
   SWAPRHQ = "swaprhq",
 }
@@ -60,16 +64,23 @@ export type DexValue = `${DEX}`;
  * Mapping of network to corresponding decentralized exchanges (DEXs).
  */
 export const networkToDexsMap: { [key in Network]: string[] } = {
-  [NETWORK.GNOSIS]: ["honeyswap", "sushiswap", "balancer", "swaprhq"],
+  [NETWORK.GNOSIS]: ["honeyswap", "sushiswap", "uniswapv3", "balancer", "balancer_cow_amm", "swaprhq"],
   [NETWORK.ETHEREUM]: [],
   [NETWORK.POLYGON]: [],
 };
 
+/** Etherscan API V2 : une seule base URL et une seule clé pour toutes les chaînes (V1 dépréciée mi-2025). */
 export const etherscanApiUrls: NetworkApiUrls = {
-  [NETWORK.GNOSIS]: "https://api.gnosisscan.io/api",
-  [NETWORK.ETHEREUM]: "https://api.etherscan.io/api",
-  [NETWORK.POLYGON]: "https://api.polygonscan.com/api",
-  // Ajoutez d'autres URL d'API ici...
+  [NETWORK.GNOSIS]: "https://api.etherscan.io/v2/api",
+  [NETWORK.ETHEREUM]: "https://api.etherscan.io/v2/api",
+  [NETWORK.POLYGON]: "https://api.etherscan.io/v2/api",
+};
+
+/** chainid requis par l'API Etherscan V2 pour chaque réseau. */
+export const etherscanChainIds: { [key in Network]: number } = {
+  [NETWORK.GNOSIS]: 100,
+  [NETWORK.ETHEREUM]: 1,
+  [NETWORK.POLYGON]: 137,
 };
 
 export const moralisApiUrls: NetworkApiUrls = {
@@ -108,7 +119,9 @@ export const blockStartREG: NetworkStartBlocks = {
 export const dexFunctionMap: DexFunctionMapping = {
   [DEX.HONEYSWAP]: getRegBalancesHoneySwap,
   [DEX.BALANCER]: getRegBalancesBalancer,
+  [DEX.BALANCER_COW_AMM]: getRegBalancesBalancerCowAmm,
   [DEX.SUSHISWAP]: getRegBalancesSushiSwap,
+  [DEX.UNISWAPV3]: getRegBalancesUniswapV3,
   [DEX.SWAPRHQ]: getRegBalancesSwaprHQ,
   // Ajoutez d'autres DEX ici...
 };

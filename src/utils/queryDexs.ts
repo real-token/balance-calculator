@@ -14,6 +14,8 @@ import {
 } from "./lib.js";
 
 const __dirname = new URL(".", import.meta.url).pathname;
+const BALANCER_COW_AMM_GNOSIS_GRAPH_URL =
+  "https://gateway.thegraph.com/api/[api-key]/subgraphs/id/4U58PZMVdUF6Kk7gW5wh78kHyr9pZ2pdxAEQeEh1EY9f";
 
 //TODO améliorer les types pour remplacer les any
 
@@ -155,8 +157,8 @@ function responseformaterHoneySwap(pairs: any, targetAddress: string = "all"): R
         targetAddress.toLowerCase() === "all"
           ? pair.liquidityPositions
           : pair.liquidityPositions.filter(
-              (position: any) => position.user.id.toLowerCase() === targetAddress.toLowerCase()
-            );
+            (position: any) => position.user.id.toLowerCase() === targetAddress.toLowerCase()
+          );
 
       // Si aucune position ne correspond à l'adresse cible, ignorer cette paire
       if (filteredPositions.length === 0) {
@@ -185,9 +187,9 @@ function responseformaterHoneySwap(pairs: any, targetAddress: string = "all"): R
                   pair.token0.id === TOKEN_ADDRESS.REG
                     ? tokenBalance0
                     : new BigNumber(pair.reserve0)
-                        .multipliedBy(pair.token1Price)
-                        .multipliedBy(userLiquidityPercentage)
-                        .toString(10),
+                      .multipliedBy(pair.token1Price)
+                      .multipliedBy(userLiquidityPercentage)
+                      .toString(10),
               },
               {
                 tokenId: pair.token1.id as string,
@@ -198,9 +200,9 @@ function responseformaterHoneySwap(pairs: any, targetAddress: string = "all"): R
                   pair.token1.id === TOKEN_ADDRESS.REG
                     ? tokenBalance1
                     : new BigNumber(pair.reserve1)
-                        .multipliedBy(pair.token0Price)
-                        .multipliedBy(userLiquidityPercentage)
-                        .toString(10),
+                      .multipliedBy(pair.token0Price)
+                      .multipliedBy(userLiquidityPercentage)
+                      .toString(10),
               },
             ],
           };
@@ -280,6 +282,79 @@ export async function getRegBalancesBalancer(
   }
 
   return responseformaterBalancer(result, targetAddress);
+}
+
+/**
+ * Récupère les données de pools Balancer CoW AMM sur Gnosis.
+ */
+export async function getRegBalancesBalancerCowAmm(
+  dexConfigs: DexConfigs,
+  network: Network,
+  timestamp?: number | undefined,
+  mock?: boolean,
+  targetAddress: string = "all"
+): Promise<ResponseFunctionGetRegBalances[]> {
+  if (network !== "gnosis") {
+    console.warn("WARNING: getRegBalancesBalancerCowAmm is only supported on gnosis network.");
+    return [];
+  }
+
+  if (mock) {
+    console.info(i18n.t("utils.queryDexs.infoUseMockData", { dex: "Balancer CoW AMM" }));
+    let data: any;
+    if (dexConfigs?.mockData && existsSync(join(__dirname, "..", "mocks", `${dexConfigs?.mockData}`))) {
+      data = JSON.parse(readFileSync(join(__dirname, "..", "mocks", `${dexConfigs.mockData}`), "utf-8"));
+    } else {
+      console.warn(
+        `WARNING: getRegBalancesBalancerCowAmm -> dexConfigs.mockData "${dexConfigs?.mockData}", le fichier correspondant n'existe pas.`
+      );
+      data = [];
+    }
+    return responseformaterBalancer(data, targetAddress);
+  }
+
+  if (dexConfigs === undefined) {
+    console.info(`INFO: getRegBalancesBalancerCowAmm -> dexConfigs is undefined for "${network}"`);
+    return [];
+  }
+
+  console.info(i18n.t("utils.queryDexs.infoQueryStart", { dex: "Balancer CoW AMM" }));
+  const blockNumber = await getBlockNumber(timestamp, network);
+  const paramBlockNumber = { number: blockNumber };
+  const client = createGraphQLClient(dexConfigs.graphUrl || BALANCER_COW_AMM_GNOSIS_GRAPH_URL);
+  const query = loadGraphQLQuery("src/graphql/balancesBalancerCowAmm.graphql");
+  const requestBody = {
+    query: query.loc?.source.body ?? "",
+    variables: {
+      first: 1000,
+      paramBlockNumber,
+      pool_id: dexConfigs.pool_id,
+    },
+  };
+
+  const response = await makeRequestWithRetry(client, requestBody, 5, 3000);
+  const pools = response?.pools ?? [];
+  const poolShares = response?.poolShares ?? [];
+
+  // Harmonise la réponse CoW AMM au format Balancer attendu par responseformaterBalancer.
+  const normalizedPairs = pools.map((pool: any) => {
+    const shares = poolShares
+      .filter((share: any) => share.pool?.address?.toLowerCase() === pool.address?.toLowerCase())
+      .map((share: any) => ({
+        balance: share.balance,
+        userAddress: {
+          id: share.user.id,
+        },
+      }));
+
+    return {
+      ...pool,
+      shares,
+    };
+  });
+
+  console.info(i18n.t("utils.queryDexs.infoQueryEnd", { dex: "Balancer CoW AMM" }));
+  return responseformaterBalancer(normalizedPairs, targetAddress);
 }
 
 /**
@@ -634,8 +709,8 @@ function responseformaterTypeUniV3(
       targetAddress.toLowerCase() === "all"
         ? poolPositions
         : poolPositions.filter(
-            (position: PositionSushiSwapV3) => position.owner.toLowerCase() === targetAddress.toLowerCase()
-          );
+          (position: PositionSushiSwapV3) => position.owner.toLowerCase() === targetAddress.toLowerCase()
+        );
 
     // Si aucune position ne correspond à l'adresse cible, ignorer ce pool
     if (filteredPoolPositions.length === 0) {
@@ -695,6 +770,13 @@ function responseformaterTypeUniV3(
         owner,
         isActive,
         id,
+        tickLower: tick_lower,
+        tickUpper: tick_upper,
+        currentTick,
+        adjustedCurrentPrice: adjusted_current_price,
+        minPrice: tick_to_price(tick_lower) / 10 ** (decimals1 - decimals0),
+        maxPrice: tick_to_price(tick_upper) / 10 ** (decimals1 - decimals0),
+        currentPrice: adjusted_current_price.toString(),
         token0Id: pool.token0.id,
         token1Id: pool.token1.id,
         token0Symbol: pool.token0.symbol,
@@ -748,36 +830,52 @@ function responseformaterTypeUniV3(
             id: position.owner as string,
           },
           positionId: position.id,
+          tickLower: position.tickLower,
+          tickUpper: position.tickUpper,
+          isActive: position.isActive,
+          currentTick: position.currentTick,
+          adjustedCurrentPrice: position.adjustedCurrentPrice,
+          minPrice: position.minPrice,
+          maxPrice: position.maxPrice,
+          currentPrice: position.currentPrice,
           liquidity: [
             {
               tokenId: position.token0Id as string,
               tokenDecimals: position.token0Decimals as number,
               tokenSymbol: position.token0Symbol as string,
               tokenBalance: position.adjusted_amount0.toString(10),
+              tokenPosition: 0,
               equivalentREG:
+                position.adjusted_amount0 === 0
+                  ? "0"
+                  :
                 position.token0Id === TOKEN_ADDRESS.REG
                   ? position.adjusted_amount0.toString(10)
                   : calculateTokenEquivalentTypeUniV3(
-                      pool,
-                      position.token0Id,
-                      position.token1Id,
-                      position.adjusted_amount0
-                    ),
+                    pool,
+                    position.token0Id,
+                    position.token1Id,
+                    position.adjusted_amount0
+                  ),
             },
             {
               tokenId: position.token1Id as string,
               tokenDecimals: position.token1Decimals as number,
               tokenSymbol: position.token1Symbol as string,
               tokenBalance: position.adjusted_amount1.toString(10),
+              tokenPosition: 1,
               equivalentREG:
+                position.adjusted_amount1 === 0
+                  ? "0"
+                  :
                 position.token1Id === TOKEN_ADDRESS.REG
                   ? position.adjusted_amount1.toString(10)
                   : calculateTokenEquivalentTypeUniV3(
-                      pool,
-                      position.token1Id,
-                      position.token0Id,
-                      position.adjusted_amount1
-                    ),
+                    pool,
+                    position.token1Id,
+                    position.token0Id,
+                    position.adjusted_amount1
+                  ),
             },
           ],
         };
@@ -823,4 +921,102 @@ export async function getRegBalancesSwaprHQ(
   targetAddress: string = "all"
 ): Promise<ResponseFunctionGetRegBalances[]> {
   return await getRegBalancesTypeUniV3(dexConfigs, network, "SwaprHQ", timestamp, mock, targetAddress);
+}
+
+/**
+ * Appel fonction générique uniswap v3 pour Uniswap V3.
+ */
+export async function getRegBalancesUniswapV3(
+  dexConfigs: DexConfigs,
+  network: Network,
+  timestamp?: number | undefined,
+  mock?: boolean,
+  targetAddress: string = "all"
+): Promise<ResponseFunctionGetRegBalances[]> {
+  if (network !== "gnosis") {
+    console.warn(`WARNING: getRegBalancesUniswapV3 is not configured for network "${network}" yet.`);
+    return [];
+  }
+
+  if (mock) {
+    console.info(i18n.t("utils.queryDexs.infoUseMockData", { dex: "UniswapV3" }));
+    let data: ResponseSushiSwapV3GraphALL;
+    if (dexConfigs?.mockData && existsSync(join(__dirname, "..", "mocks", `${dexConfigs.mockData}`))) {
+      data = JSON.parse(readFileSync(join(__dirname, "..", "mocks", `${dexConfigs.mockData}`), "utf-8"));
+    } else {
+      console.warn(i18n.t("utils.queryDexs.warnFileNotFound", { dexName: "UniswapV3", filePath: dexConfigs.mockData }));
+      data = { data: { pools: [], positions: [] } };
+    }
+    return responseformaterTypeUniV3(data, dexConfigs, "UniswapV3", targetAddress);
+  }
+
+  if (dexConfigs === undefined) {
+    console.info(i18n.t("utils.queryDexs.infoGetRegBalances", { dexName: "UniswapV3", network }));
+    return [];
+  }
+
+  const client = createGraphQLClient(dexConfigs.graphUrl);
+  const blockNumber = await getBlockNumber(timestamp, network);
+  const paramBlockNumber = { number: blockNumber };
+  const first = 1000;
+  const queryDocument = loadGraphQLQuery("src/graphql/balancesUniswapV3.graphql") as DocumentNode;
+
+  const getQueryBody = (operationName: string): string => {
+    const operation = queryDocument.definitions.find(
+      (def): def is OperationDefinitionNode => def.kind === "OperationDefinition" && def.name?.value === operationName
+    );
+    if (!operation) {
+      throw new Error(i18n.t("utils.queryDexs.errorQueryNotFound", { operationName }));
+    }
+    return print(operation);
+  };
+
+  const poolsQuery = getQueryBody("getPoolsUniswapV3");
+  const positionsQuery =
+    targetAddress.toLowerCase() === "all"
+      ? getQueryBody("getPositionsUniswapV3All")
+      : getQueryBody("getPositionsUniswapV3WithAddress");
+
+  const poolsResponse = await makeRequestWithRetry(client, {
+    query: poolsQuery,
+    variables: { first, paramBlockNumber, pool_id: dexConfigs.pool_id },
+  });
+  const pools = poolsResponse?.pools ?? [];
+  if (pools.length === 0) return [];
+
+  let positionsId = "0x00";
+  const allPositions: any[] = [];
+  const targetAddressFilter = targetAddress.toLowerCase() === "all" ? undefined : [targetAddress.toLowerCase()];
+
+  while (true) {
+    const positionsResponse = await makeRequestWithRetry(client, {
+      query: positionsQuery,
+      variables: {
+        first,
+        paramBlockNumber,
+        positions_id: positionsId,
+        pool_id: dexConfigs.pool_id,
+        ...(targetAddressFilter && { targetAddress: targetAddressFilter }),
+      },
+    });
+
+    const positions = positionsResponse?.positions ?? [];
+    if (positions.length === 0) break;
+    allPositions.push(...positions);
+    positionsId = positions[positions.length - 1]?.id ?? positionsId;
+    if (targetAddressFilter || positions.length < first) break;
+  }
+
+  const normalizedPositions = allPositions.map((position: any) => ({
+    ...position,
+    tickLower: { tickIdx: String(position.lowerTick) },
+    tickUpper: { tickIdx: String(position.upperTick) },
+  }));
+
+  return responseformaterTypeUniV3(
+    { data: { pools, positions: normalizedPositions } },
+    dexConfigs,
+    "UniswapV3",
+    targetAddress
+  );
 }
